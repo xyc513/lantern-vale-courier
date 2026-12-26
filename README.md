@@ -13,6 +13,14 @@ falls. Dusk deepens with every lantern lit; gather star-dust on the way, follow 
 golden route and the minimap, and when the last landmark flares the whole valley
 celebrates with fireworks.
 
+| Highlight | What you get |
+|---|---|
+| Open world | A whole dusk valley to roam: plaza, river bridge, lake dock, pine woods, shrine steps, old station |
+| Two ways to travel | Walk the lanes or drive the lantern-loaded three-wheeled cart; roads are fast, shortcuts are yours |
+| A living clock | Dusk deepens with every landmark lit, from golden hour to festival night |
+| Systems that talk | Golden route + minimap pins, quest card, star-dust pickups, villagers, a following cat, shy deer |
+| Zero assets | Procedural canvas art and synthesised WebAudio; no libraries, no network requests |
+
 - Free-roam valley: town plaza, river and bridge, lake, forest, mountain shrine
 - Walk or drive (E to hop on/off the cart); roads are fastest, shortcuts are yours
 - Minimap with route, landmark pins and dusk meter; quest card with lantern pips
@@ -28,30 +36,43 @@ node serve.ts
 # then open http://localhost:8080 in desktop Chrome
 ```
 
-Or open `game/index.html` directly in a desktop browser. Controls: WASD / arrow keys
-to walk or drive, E to ride or hop off the cart, Shift to hurry, M for sound, R to
-play again after the festival. Click a landmark pin on the minimap to aim the route.
+Or open `game/index.html` directly in a desktop browser.
+
+| Input | Action |
+|---|---|
+| WASD / arrow keys | Walk, or drive the cart |
+| E | Hop on / off the cart |
+| Shift | Hurry |
+| M | Sound on / off |
+| R | Play again after the festival |
+| Click a minimap pin | Aim the golden route at that landmark |
 
 ## Screenshots
 
-1. `screenshots/1-panorama.jpg` — dusk over the vale: courier, lantern cart, golden
-   road route, blue walking shortcut, minimap and quest card (open world + HUD).
-2. `screenshots/2-drive.jpg` — driving the cart toward the bridge, cargo of lanterns,
-   destination light pillar ahead (vehicle + route system).
-3. `screenshots/3-lighting.jpg` — the Clock Tower flares alight, villagers gather,
-   progress 3/5 (delivery loop + dusk deepening).
-4. `screenshots/4-festival.jpg` — festival night: every landmark lit, fireworks,
-   settlement panel (win state + score).
+1. `screenshots/1-panorama.jpg` — the whole vale at dusk: courier and lantern cart,
+   golden road route to the Lakeside Dock light pillar, blue walking shortcut,
+   minimap and quest card. *Systems: open world, route-finding, HUD.*
+2. `screenshots/2-drive.jpg` — driving the cart across the river bridge, cargo of
+   glowing lanterns, dotted route running ahead to the dock. *Systems: vehicle,
+   road graph, destination marker.*
+3. `screenshots/3-lighting.jpg` — the Clock Tower flares alight (3/5), villagers
+   gather with lanterns, festival chains overhead, dusk a shade deeper.
+   *Systems: delivery loop, lighting flare, NPC crowd, day-night progression.*
+4. `screenshots/4-festival.jpg` — festival night: all five landmarks lit, fireworks
+   over the snow, settlement panel with score and star-dust. *Systems: win state,
+   scoring, celebration effects.*
 
 ## How it's built
 
 Single static site, procedural canvas art, synthesised WebAudio, zero assets:
 
-- `game/src/world.js` — vale layout, road graph, Dijkstra route (`roadRoute`)
-- `game/src/render.js` — dusk/night rendering, landmarks, people, cart, snow (`drawLandmark`)
-- `game/src/hud.js` — quest card, minimap, nightfall bar, settlement (`drawMinimap`)
-- `game/src/audio.js` — wind chimes, engine, bells, fanfare (`bellLantern`)
-- `game/src/main.js` — state machine: on foot ⇄ driving, deliveries, festival (`update`)
+| Module | Responsibility | Key entry |
+|---|---|---|
+| `game/src/world.js` | Vale layout, road graph, Dijkstra route | `roadRoute` |
+| `game/src/render.js` | Dusk/night rendering, landmarks, people, cart, snow, fireworks | `drawLandmark` |
+| `game/src/hud.js` | Quest card, minimap, nightfall bar, settlement panel | `drawMinimap` |
+| `game/src/audio.js` | Synthesised wind chimes, cart engine, bells, fanfare | `bellLantern` |
+| `game/src/main.js` | State machine: on foot ⇄ driving, deliveries, festival | `update` |
 
 Hand-in check (writes `out/dossier.json` like the grader):
 

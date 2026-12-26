@@ -4,15 +4,42 @@
 import { WORLD, LANDMARKS, PLAZA, NODES, EDGES, riverCenterX } from './world.js';
 import { roundRect, drawLantern } from './render.js';
 
-export function drawHud(ctx, view, state, t) {
-  drawTitle(ctx, view, state);
-  drawQuestCard(ctx, view, state, t);
-  drawMinimap(ctx, view, state, t);
-  drawControls(ctx, view, state);
-  if (state.nearLandmark && !state.finished) drawPrompt(ctx, view, state.nearLandmark, t);
-  if (state.toast && t < state.toast.until) drawToast(ctx, view, state.toast.text, t);
-  if (state.finished) drawSettlement(ctx, view, state, t);
-  else if (!state.started) drawStartCard(ctx, view, t);
+// HUD density: 'full' for play, 'minimal' keeps only goal + progress + map,
+// 'cinematic' hides title/quest/controls so screenshot frames read as posters
+// (a compact map and, at the festival, a compact settlement still show the game).
+export function drawHud(ctx, view, state, t, mode = 'full') {
+  if (mode === 'full') {
+    drawTitle(ctx, view, state);
+    drawQuestCard(ctx, view, state, t);
+    drawMinimap(ctx, view, state, t);
+    drawControls(ctx, view, state);
+  } else if (mode === 'minimal') {
+    drawQuestPill(ctx, view, state, t);
+    drawMinimap(ctx, view, state, t, 0.8);
+  } else { // cinematic: poster frame; festival keeps only the compact settlement
+    if (!state.finished) {
+      drawQuestPill(ctx, view, state, t);
+      drawMinimap(ctx, view, state, t, 0.72);
+    }
+  }
+  if (state.nearLandmark && !state.finished && mode === 'full') drawPrompt(ctx, view, state.nearLandmark, t);
+  if (state.toast && t < state.toast.until) drawToast(ctx, view, state.toast.text, t, mode !== 'full');
+  if (state.finished) drawSettlement(ctx, view, state, t, mode !== 'full');
+  else if (!state.started && mode === 'full') drawStartCard(ctx, view, t);
+}
+
+// One-line goal + lantern progress: all the task information, none of the bulk.
+function drawQuestPill(ctx, view, state, t) {
+  const label = state.finished
+    ? '★ Every lantern is lit · 5/5'
+    : `★ Deliver to ${state.target.name} · ${state.lit.size}/5 lit`;
+  ctx.font = '700 19px Georgia, serif';
+  const w = ctx.measureText(label).width + 64;
+  panel(ctx, 16, 14, w, 44, 'rgba(35,41,70,0.88)');
+  drawLantern(ctx, 40, 37, 0.95, true, t, 0);
+  ctx.fillStyle = '#FFF3D6'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, 62, 37);
+  ctx.textBaseline = 'alphabetic';
 }
 
 function panel(ctx, x, y, w, h, fill = 'rgba(38,28,58,0.86)') {
@@ -23,36 +50,36 @@ function panel(ctx, x, y, w, h, fill = 'rgba(38,28,58,0.86)') {
 }
 
 function drawTitle(ctx, view, state) {
-  const w = 392;
-  panel(ctx, 18, 16, w, 74);
-  drawLantern(ctx, 52, 54, 1.35, true, state.t, 0);
+  const w = 336;
+  panel(ctx, 16, 14, w, 66);
+  drawLantern(ctx, 46, 48, 1.2, true, state.t, 0);
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffe9c4';
-  ctx.font = '700 27px Georgia, serif';
-  ctx.fillText('Lantern Vale Courier', 82, 50);
-  ctx.font = 'italic 16px Georgia, serif';
+  ctx.font = '700 21px Georgia, serif';
+  ctx.fillText('Lantern Vale Courier', 72, 44);
+  ctx.font = 'italic 14.5px Georgia, serif';
   ctx.fillStyle = '#f4c99a';
-  ctx.fillText('Light the valley before the winter festival', 82, 74);
+  ctx.fillText('Light the valley before the winter festival', 72, 66);
 }
 
 function drawQuestCard(ctx, view, state, t) {
-  const x = 18, y = 104, w = 392, h = 192;
+  const x = 16, y = 90, w = 336, h = 172;
   panel(ctx, x, y, w, h);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#ffd98a';
   ctx.font = '700 16px Georgia, serif';
-  ctx.fillText('✦ FESTIVAL DELIVERIES', x + 18, y + 30);
+  ctx.fillText('✦ FESTIVAL DELIVERIES', x + 16, y + 27);
   ctx.fillStyle = '#fff3da';
-  ctx.font = '700 24px Georgia, serif';
+  ctx.font = '700 21px Georgia, serif';
   const target = state.target;
-  ctx.fillText(state.finished ? 'Every lantern is lit!' : `Deliver to ${target.name}`, x + 18, y + 62);
+  ctx.fillText(state.finished ? 'Every lantern is lit!' : `Deliver to ${target.name}`, x + 16, y + 55);
   ctx.font = '16px Georgia, serif';
   ctx.fillStyle = '#e8d5b8';
   const dist = state.finished ? 0 : Math.round(Math.hypot(target.x - state.player.x, target.y - state.player.y) / 10);
-  ctx.fillText(state.finished ? 'The whole vale glows tonight.' : `Follow the golden route · ${dist} m · ${state.driving ? 'driving the cart' : 'on foot'}`, x + 18, y + 88);
+  ctx.fillText(state.finished ? 'The whole vale glows tonight.' : `Follow the golden route · ${dist} m · ${state.driving ? 'driving' : 'on foot'}`, x + 16, y + 79);
   // Five lantern pips, one per landmark.
   LANDMARKS.forEach((lm, i) => {
-    const px = x + 44 + i * 66, py = y + 118;
+    const px = x + 38 + i * 57, py = y + 106;
     drawLantern(ctx, px, py, 1.0, state.lit.has(lm.id), t, i * 1.2);
     ctx.font = '700 13px Georgia, serif';
     ctx.fillStyle = state.lit.has(lm.id) ? '#ffd98a' : '#b8a888';
@@ -63,33 +90,33 @@ function drawQuestCard(ctx, view, state, t) {
   ctx.font = '700 19px Georgia, serif';
   ctx.fillStyle = '#cfe8ff';
   ctx.textAlign = 'right';
-  ctx.fillText(`✦ ${state.stars} star-dust`, x + w - 18, y + 30);
+  ctx.fillText(`✦ ${state.stars} star-dust`, x + w - 16, y + 27);
   ctx.fillStyle = '#ffe9c4';
-  ctx.fillText(`${state.lit.size}/5 lit`, x + w - 18, y + 62);
+  ctx.fillText(`${state.lit.size}/5 lit`, x + w - 16, y + 55);
   ctx.textAlign = 'left';
   // Nightfall bar: dusk deepens, the time bonus melts, play goes on.
   ctx.font = '700 13px Georgia, serif';
   ctx.fillStyle = '#f4c99a';
-  ctx.fillText(state.finished ? 'festival night' : 'nightfall', x + 18, y + 176);
-  const barX = x + 118, barW = w - 136;
+  ctx.fillText(state.finished ? 'festival night' : 'nightfall', x + 16, y + 157);
+  const barX = x + 104, barW = w - 120;
   ctx.fillStyle = 'rgba(20,16,40,0.85)';
-  roundRect(ctx, barX, y + 164, barW, 14, 7); ctx.fill();
+  roundRect(ctx, barX, y + 146, barW, 13, 6); ctx.fill();
   const grad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
   grad.addColorStop(0, '#ffb37a'); grad.addColorStop(0.6, '#c45a7a'); grad.addColorStop(1, '#3a3a7a');
   ctx.fillStyle = grad;
-  if (state.dusk > 0.02) { roundRect(ctx, barX, y + 164, barW * Math.min(1, state.dusk), 14, 7); ctx.fill(); }
+  if (state.dusk > 0.02) { roundRect(ctx, barX, y + 146, barW * Math.min(1, state.dusk), 13, 6); ctx.fill(); }
   ctx.strokeStyle = 'rgba(255,220,170,0.6)'; ctx.lineWidth = 1.5;
-  roundRect(ctx, barX, y + 164, barW, 14, 7); ctx.stroke();
+  roundRect(ctx, barX, y + 146, barW, 13, 6); ctx.stroke();
 }
 
-export function minimapRect(view) {
-  const w = 318, h = 212;
-  return { x: view.w - w - 18, y: 16, w, h };
+export function minimapRect(view, scale = 1) {
+  const w = Math.round(262 * scale), h = Math.round(175 * scale);
+  return { x: view.w - w - 16, y: 14, w, h };
 }
 
-function drawMinimap(ctx, view, state, t) {
-  const m = minimapRect(view);
-  panel(ctx, m.x - 8, m.y - 8, m.w + 16, m.h + 44);
+function drawMinimap(ctx, view, state, t, scale = 1) {
+  const m = minimapRect(view, scale);
+  panel(ctx, m.x - 7, m.y - 7, m.w + 14, m.h + 38);
   const sx = m.w / WORLD.w, sy = m.h / WORLD.h;
   const px = (x) => m.x + x * sx, py = (y) => m.y + y * sy;
   // Vale wash, snowy north, river and lake.
@@ -153,10 +180,10 @@ function drawMinimap(ctx, view, state, t) {
   ctx.restore();
   ctx.fillStyle = '#ffe9c4';
   ctx.font = '700 16px Georgia, serif'; ctx.textAlign = 'left';
-  ctx.fillText('LANTERN VALE MAP', m.x + 2, m.y + m.h + 28);
+  ctx.fillText('LANTERN VALE MAP', m.x + 2, m.y + m.h + 24);
   ctx.font = 'italic 14px Georgia, serif'; ctx.fillStyle = '#e8d5b8';
   ctx.textAlign = 'right';
-  ctx.fillText(state.finished ? 'festival night' : `dusk ${Math.round(state.dusk * 100)}%`, m.x + m.w, m.y + m.h + 28);
+  ctx.fillText(state.finished ? 'festival night' : `dusk ${Math.round(state.dusk * 100)}%`, m.x + m.w, m.y + m.h + 24);
   ctx.textAlign = 'left';
 }
 
@@ -174,7 +201,7 @@ function drawControls(ctx, view, state) {
 
 function drawPrompt(ctx, view, lm, t) {
   const text = `Press E to light the ${lm.name} ★`;
-  ctx.font = '700 24px Georgia, serif';
+  ctx.font = '700 21px Georgia, serif';
   const w = ctx.measureText(text).width + 52;
   const y = view.h - 118;
   panel(ctx, view.w / 2 - w / 2, y, w, 52, `rgba(122,62,28,${0.9 + 0.08 * Math.sin(t * 5)})`);
@@ -183,13 +210,14 @@ function drawPrompt(ctx, view, lm, t) {
   ctx.textAlign = 'left';
 }
 
-function drawToast(ctx, view, text, t) {
-  ctx.font = '700 26px Georgia, serif';
-  const w = ctx.measureText(text).width + 56;
-  const y = view.h - 196;
-  panel(ctx, view.w / 2 - w / 2, y, w, 56, 'rgba(122,62,28,0.94)');
-  ctx.fillStyle = '#fff3da'; ctx.textAlign = 'center';
-  ctx.fillText(text, view.w / 2, y + 37);
+function drawToast(ctx, view, text, t, compact = false) {
+  ctx.font = `700 ${compact ? 21 : 24}px Georgia, serif`;
+  const w = ctx.measureText(text).width + 48;
+  const h = compact ? 46 : 52;
+  const y = view.h - h - (compact ? 26 : 120);
+  panel(ctx, view.w / 2 - w / 2, y, w, h, 'rgba(138,75,31,0.94)');
+  ctx.fillStyle = '#FFF3D6'; ctx.textAlign = 'center';
+  ctx.fillText(text, view.w / 2, y + h / 2 + 8);
   ctx.textAlign = 'left';
   void t;
 }
@@ -212,8 +240,14 @@ function drawStartCard(ctx, view, t) {
   ctx.textAlign = 'left';
 }
 
-function drawSettlement(ctx, view, state, t) {
+function drawSettlement(ctx, view, state, t, compact = false) {
   const w = 520, h = 320, x = 28, y = view.h - h - 66;
+  ctx.save();
+  if (compact) { // same panel, scaled into the bottom-right corner
+    ctx.translate(view.w - 392 - 18, view.h - 238 - 18);
+    ctx.scale(392 / 520, 238 / 320);
+    ctx.translate(-x, -y);
+  }
   panel(ctx, x, y, w, h, 'rgba(34,26,64,0.84)');
   drawLantern(ctx, x + 56, y + 62, 1.5, true, t, 0);
   drawLantern(ctx, x + w - 56, y + 62, 1.5, true, t, 2.2);
@@ -238,4 +272,5 @@ function drawSettlement(ctx, view, state, t) {
   ctx.fillStyle = `rgba(255,214,106,${0.72 + 0.28 * Math.sin(t * 4)})`;
   ctx.fillText('Press R to deliver the lanterns again', x + w / 2, y + 290);
   ctx.textAlign = 'left';
+  ctx.restore();
 }

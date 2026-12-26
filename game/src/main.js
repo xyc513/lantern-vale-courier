@@ -6,8 +6,9 @@ import { WORLD, LANDMARKS, PLAZA, buildVale, roadRoute, inRiver, onBridge, seede
 import {
   drawBackdrop, drawGround, drawHouse, drawTree, drawLandmark, drawPerson, drawCart,
   drawCat, drawDeer, drawRoute, drawStarDust, drawSnow, drawFireworks, drawLantern, glow,
+  drawLightBurst, drawFireflies, drawLanternChain,
 } from './render.js';
-import { drawHud } from './hud.js';
+import { drawHud, minimapRect } from './hud.js';
 import {
   initAudio, toggleMute, ambientChimes, setEngine, chimeStar, bellLantern,
   hopSound, bumpSound, festivalFanfare,
@@ -19,6 +20,8 @@ const statusEl = document.getElementById('status');
 const params = new URLSearchParams(location.search);
 const SHOT = params.get('shot');
 const SEED = Number(params.get('seed') || 7);
+const VARIANT = Number(params.get('v') || 1); // screenshot candidate variants 1-3
+const SHOT_T = Number(params.get('t') || 12.5); // frozen keyframe time for shots
 
 const view = { w: 1280, h: 800 };
 function resize() {
@@ -68,10 +71,16 @@ function freshState() {
       { x: 2040, y: 720, phase: 2.4, moving: false, tx: 2040, ty: 720, wait: 5 },
       { x: 280, y: 1080, phase: 4.1, moving: false, tx: 280, ty: 1080, wait: 1 },
     ],
-    flakes: Array.from({ length: 170 }, () => ({
-      x: rnd() * 1400, y: rnd() * 900, r: 1 + rnd() * 2.6,
-      fall: 26 + rnd() * 44, drift: 8 + rnd() * 16, phase: rnd() * 6.28, alpha: 0.35 + rnd() * 0.6,
+    flakes: Array.from({ length: 105 }, () => ({
+      x: rnd() * 1400, y: rnd() * 900, r: 0.7 + rnd() * 1.5,
+      fall: 22 + rnd() * 38, drift: 6 + rnd() * 13, phase: rnd() * 6.28, alpha: 0.22 + rnd() * 0.5,
     })),
+    fireflies: Array.from({ length: 64 }, () => ({
+      x: 140 + rnd() * 2120, y: 240 + rnd() * 1220,
+      speed: 0.35 + rnd() * 0.7, phase: rnd() * 6.28,
+    })),
+    burstFx: null, // lighting-peak ring/pillar/sparks at the freshest landmark
+    hudMode: 'full', tilt: 1, zoomBoost: 0,
     bursts: [],
     toast: null, nearLandmark: null,
     cam: { x: PLAZA.x, y: PLAZA.y },
@@ -108,7 +117,8 @@ function blocked(x, y, radius) {
   if (x < 46 || y < 70 || x > WORLD.w - 46 || y > WORLD.h - 40) return true;
   if (inRiver(x, y) && !onBridge(x, y)) return true;
   for (const h of state.vale.houses) {
-    if (Math.abs(h.x - x) < h.w / 2 + radius && Math.abs(h.y - y) < h.h / 2 + radius) return true;
+    // Forgiving collision box (walls, not eaves) so lanes stay drivable.
+    if (Math.abs(h.x - x) < h.w / 2 + radius - 10 && Math.abs(h.y - y) < h.h / 2 + radius - 10) return true;
   }
   return false;
 }
@@ -127,6 +137,8 @@ function bumpOnce() {
 function lightLandmark(lm) {
   state.lit.add(lm.id);
   state.score += 200;
+  state.burstFx = { x: lm.x, y: lm.y, born: state.t, seed: state.lit.size * 1.37 };
+  state.zoomBoost = 0.24; // camera pushes in on the flare, then eases back
   bellLantern(state.lit.size);
   if (state.lit.size >= LANDMARKS.length) {
     state.finished = true;
@@ -216,7 +228,7 @@ function update(dt) {
     if (state.t - state.celebrateAt > state.bursts.length * 0.8 && state.bursts.length < 26) {
       const spots = [PLAZA, ...LANDMARKS];
       const s = spots[state.bursts.length % spots.length];
-      const colors = ['#ffd76a', '#ff9ab0', '#9ad6ff', '#b8ffb0', '#ffb37a'];
+      const colors = ['#FFB84D', '#F2A65A', '#7FB2E8', '#9A7FE0', '#FFD27A'];
       state.bursts.push({
         x: s.x + (Math.random() - 0.5) * 260, y: s.y - 260 - Math.random() * 120,
         born: state.t, seed: Math.random() * 6.28,
@@ -225,8 +237,10 @@ function update(dt) {
     }
   }
 
-  // Camera glides after the courier, a little wider while driving.
-  const wantZoom = state.driving ? 0.8 : 0.92;
+  // Camera glides after the courier, a little wider while driving; a delivery
+  // flare briefly pushes it closer before the boost decays.
+  state.zoomBoost = Math.max(0, state.zoomBoost - dt * 0.16);
+  const wantZoom = (state.driving ? 0.82 : 0.94) + state.zoomBoost;
   state.zoom += (wantZoom - state.zoom) * Math.min(1, dt * 2);
   state.cam.x += (state.player.x - state.cam.x) * Math.min(1, dt * 3.2);
   state.cam.y += (state.player.y - state.cam.y) * Math.min(1, dt * 3.2);
@@ -294,10 +308,10 @@ function draw() {
   drawBackdrop(ctx, cam, view, dusk, t);
   ctx.save();
   ctx.translate(view.w / 2, view.h / 2);
-  ctx.scale(zoom, zoom);
+  ctx.scale(zoom, zoom * state.tilt); // slight oblique tilt: a 45-degree bird's-eye feel
   ctx.translate(-cam.x, -cam.y);
   const left = cam.x - view.w / zoom / 2 - 160, right = cam.x + view.w / zoom / 2 + 160;
-  const top = cam.y - view.h / zoom / 2 - 220, bottom = cam.y + view.h / zoom / 2 + 160;
+  const top = cam.y - view.h / (zoom * state.tilt) / 2 - 260, bottom = cam.y + view.h / (zoom * state.tilt) / 2 + 160;
   const visible = (x, y) => x > left && x < right && y > top && y < bottom;
 
   drawGround(ctx, state.vale, dusk, t);
@@ -351,26 +365,45 @@ function draw() {
   if (visible(state.cat.x, state.cat.y)) drawables.push([state.cat.y + 8, () => drawCat(ctx, state.cat, t)]);
   drawables.push([state.cart.y + 20, () => drawCart(ctx, state.cart, t, state.driving)]);
   if (!state.driving) {
-    drawables.push([state.player.y + 16, () => drawPerson(ctx, state.player, t, { lantern: true, name: 'You · Courier' })]);
+    drawables.push([state.player.y + 16, () => drawPerson(ctx, state.player, t, { lantern: true, hero: true, name: 'You · Courier' })]);
   } else {
     const rider = { ...state.player, x: state.cart.x + 22, y: state.cart.y - 16 };
-    drawables.push([state.cart.y + 24, () => drawPerson(ctx, rider, t, { name: 'You · Courier' })]);
+    drawables.push([state.cart.y + 24, () => drawPerson(ctx, rider, t, { hero: true, name: 'You · Courier' })]);
   }
   drawables.sort((a, b) => a[0] - b[0]);
   for (const [, fn] of drawables) fn();
 
+  // Festival warm-light chains strung between every lit landmark and the plaza.
+  if (state.lit.size >= 3) {
+    const litPts = LANDMARKS.filter(l => state.lit.has(l.id));
+    litPts.forEach((lm, i) => {
+      drawLanternChain(ctx, PLAZA.x, PLAZA.y - 90, lm.x, lm.y - 120, t, i * 1.9);
+    });
+    for (let i = 0; i + 1 < litPts.length; i++) {
+      drawLanternChain(ctx, litPts[i].x, litPts[i].y - 120, litPts[i + 1].x, litPts[i + 1].y - 120, t, i * 2.7);
+    }
+  }
+  drawFireflies(ctx, state.fireflies, t, dusk);
+  if (state.burstFx) drawLightBurst(ctx, state.burstFx, t);
   if (state.finished) drawFireworks(ctx, state.bursts, t);
   ctx.restore();
 
   // Dusk vignette and falling snow, in screen space.
-  const vg = ctx.createRadialGradient(view.w / 2, view.h / 2, view.h * 0.42, view.w / 2, view.h / 2, view.h * 0.95);
-  vg.addColorStop(0, 'rgba(24,16,48,0)');
-  vg.addColorStop(1, `rgba(24,16,48,${0.18 + dusk * 0.3})`);
+  // Colour grade: warm heart, cold indigo edges (70% cold / 10% warm gold).
+  const warm = ctx.createRadialGradient(view.w / 2, view.h * 0.46, 60, view.w / 2, view.h * 0.46, view.h * 0.85);
+  warm.addColorStop(0, `rgba(255,196,110,${0.05 + dusk * 0.07})`);
+  warm.addColorStop(1, 'rgba(255,196,110,0)');
+  ctx.fillStyle = warm;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillRect(0, 0, view.w, view.h);
+  ctx.globalCompositeOperation = 'source-over';
+  const vg = ctx.createRadialGradient(view.w / 2, view.h / 2, view.h * 0.4, view.w / 2, view.h / 2, view.h * 0.98);
+  vg.addColorStop(0, 'rgba(20,26,46,0)');
+  vg.addColorStop(1, `rgba(20,26,46,${0.2 + dusk * 0.3})`);
   ctx.fillStyle = vg;
   ctx.fillRect(0, 0, view.w, view.h);
   drawSnow(ctx, state.flakes, view, t);
-  drawHud(ctx, view, state, t);
-  void glow;
+  drawHud(ctx, view, state, t, state.hudMode);
 }
 
 // ---- input ---------------------------------------------------------------
@@ -425,10 +458,11 @@ window.addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 canvas.addEventListener('pointerdown', (e) => {
   startGame();
   // Click a landmark pin on the minimap to aim the route at it first.
-  const mx = view.w - 318 - 18, my = 16;
-  if (e.clientX > mx && e.clientX < mx + 318 && e.clientY > my && e.clientY < my + 212) {
-    const wx = ((e.clientX - mx) / 318) * WORLD.w;
-    const wy = ((e.clientY - my) / 212) * WORLD.h;
+  const mm = minimapRect(view);
+  const mx = mm.x, my = mm.y;
+  if (e.clientX > mx && e.clientX < mx + mm.w && e.clientY > my && e.clientY < my + mm.h) {
+    const wx = ((e.clientX - mx) / mm.w) * WORLD.w;
+    const wy = ((e.clientY - my) / mm.h) * WORLD.h;
     let best = null, bestD = 1e9;
     for (const lm of LANDMARKS) {
       if (state.lit.has(lm.id)) continue;
@@ -444,69 +478,95 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 // ---- screenshot presets (the same renderer, staged moments) ---------------
+// Four locked cameras, each with candidate variants (?v=2|3) and a frozen
+// keyframe (?t=): panorama = whole vale under a layered sky, drive = cart on
+// the bridge at the left third, lighting = the flare peak, festival = full
+// valley at night. HUD density is part of the staging: cinematic/minimal.
 function stageShot(name) {
   state.started = true;
-  state.t = 12.5;
+  state.t = SHOT_T;
+  const v = VARIANT;
   if (name === 'panorama') {
-    state.lit = new Set(['clocktower']);
-    state.dusk = 0.16; state.stars = 6; state.elapsed = 74;
-    state.player.x = 925; state.player.y = 868;
-    state.cart.x = 1035; state.cart.y = 885; state.cart.angle = -0.12;
-    state.cam.x = 920; state.cam.y = 655; state.zoom = 0.7;
-  } else if (name === 'drive') {
+    // Whole vale: windmill left, town + clock tower centre-left, river, bridge,
+    // lake and dock lower right, shrine upper right, snow ridge and sky on top.
+    // Courier + cart foreground at the plaza; golden route diagonals to the dock,
+    // and the quest pill names that same dock (no mixed messages).
     state.lit = new Set(['clocktower', 'windmill']);
-    state.dusk = 0.44; state.stars = 11; state.elapsed = 168;
+    state.dusk = v === 3 ? 0.42 : 0.3; state.stars = 8; state.elapsed = 96;
+    state.player.x = 716; state.player.y = 946;
+    state.cart.x = 828; state.cart.y = 968; state.cart.angle = -0.18;
+    state.cam.x = v === 2 ? 1150 : 1240; state.cam.y = v === 2 ? 780 : 742;
+    state.zoom = v === 2 ? 0.56 : v === 3 ? 0.47 : 0.5;
+    state.tilt = 0.84; state.hudMode = 'cinematic';
+    state.target = LANDMARKS.find(l => l.id === 'dock');
+  } else if (name === 'drive') {
+    // Cart big at the left third crossing the bridge, headlamp cone and lantern
+    // cargo glowing, golden route bending in an S to the dock pillar lower right.
+    state.lit = new Set(['clocktower', 'windmill']);
+    state.dusk = 0.48; state.stars = 11; state.elapsed = 168;
     state.driving = true;
-    state.cart.x = 1495; state.cart.y = 852; state.cart.angle = 0.04; state.cart.speed = 300;
+    state.cart.x = v === 3 ? 1472 : 1386; state.cart.y = 852;
+    state.cart.angle = 0.05; state.cart.speed = 310;
     state.player.x = state.cart.x; state.player.y = state.cart.y - 6;
-    state.cam.x = 1445; state.cam.y = 845; state.zoom = 0.8;
+    state.cam.x = v === 2 ? 1580 : 1600; state.cam.y = v === 2 ? 858 : 868;
+    state.zoom = v === 2 ? 1.16 : 1.05;
+    state.tilt = 0.92; state.hudMode = 'minimal';
+    state.target = LANDMARKS.find(l => l.id === 'dock');
   } else if (name === 'lighting') {
+    // The flare peak, frozen: ring wave + pillar + star sparks around the clock
+    // tower, villagers in a semicircle, courier and cart in the foreground.
+    // The pill already points onward to the dock at 3/5.
     state.lit = new Set(['windmill', 'station', 'clocktower']);
-    state.dusk = 0.7; state.stars = 17; state.elapsed = 264;
-    state.player.x = 842; state.player.y = 742;
-    state.cart.x = 915; state.cart.y = 862; state.cart.angle = 0.25;
-    state.cam.x = 820; state.cam.y = 740; state.zoom = 0.9;
-    state.toast = { text: '★ Clock Tower is lit! 3 of 5 lanterns glowing', until: 99 };
-    // Villagers gather to watch the tower flare.
-    state.villagers.forEach((v, i) => {
-      const a = (i / state.villagers.length) * 6.283;
-      v.x = 770 + Math.cos(a) * (120 + (i % 3) * 26);
-      v.y = 760 + Math.sin(a) * 58;
-      v.homeX = v.x; v.homeY = v.y; v.tx = v.x; v.ty = v.y;
+    state.dusk = 0.62; state.stars = 17; state.elapsed = 264;
+    state.player.x = 862; state.player.y = 806;
+    state.cart.x = 956; state.cart.y = 886; state.cart.angle = 0.28;
+    state.cam.x = 806; state.cam.y = 724;
+    state.zoom = v === 2 ? 0.92 : v === 3 ? 1.12 : 1.02;
+    state.tilt = 0.94; state.hudMode = 'minimal';
+    const age = v === 2 ? 0.3 : v === 3 ? 0.78 : 0.52;
+    state.burstFx = { x: 770, y: 690, born: state.t - age, seed: 4.11 };
+    state.toast = { text: '★ Clock Tower lit · 3/5', until: 999 };
+    state.villagers.forEach((villager, i) => {
+      const a = Math.PI * (0.12 + 0.76 * (i / (state.villagers.length - 1)));
+      villager.x = 770 + Math.cos(a) * (150 + (i % 3) * 30);
+      villager.y = 772 + Math.sin(a) * 64;
+      villager.homeX = villager.x; villager.homeY = villager.y;
+      villager.tx = villager.x; villager.ty = villager.y;
     });
+    state.target = LANDMARKS.find(l => l.id === 'dock');
   } else if (name === 'festival') {
+    // Festival night over the whole valley: five lit landmarks chained in warm
+    // light, milky way, three firework groups, lake reflections, compact score.
     state.lit = new Set(LANDMARKS.map(l => l.id));
     state.finished = true; state.dusk = 1; state.stars = 23;
     state.elapsed = 342; state.score = 1875;
     state.celebrateAt = 4;
-    state.player.x = PLAZA.x; state.player.y = PLAZA.y + 40;
-    state.cart.x = PLAZA.x + 130; state.cart.y = PLAZA.y + 90; state.cart.angle = -0.7;
-    state.cam.x = 760; state.cam.y = 800; state.zoom = 0.68;
-    const colors = ['#ffd76a', '#ff9ab0', '#9ad6ff', '#b8ffb0', '#ffb37a'];
-    state.bursts = [[1180, 430], [1420, 560], [980, 380], [1620, 700], [770, 400], [1280, 640]].map(([bx, by], i) => ({
-      x: bx, y: by, born: 11.55 + i * 0.14,
+    state.player.x = 716; state.player.y = 946;
+    state.cart.x = 842; state.cart.y = 972; state.cart.angle = -0.5;
+    state.cam.x = v === 2 ? 1150 : 1240; state.cam.y = v === 2 ? 780 : 742;
+    state.zoom = v === 2 ? 0.56 : 0.5;
+    state.tilt = 0.84; state.hudMode = 'cinematic';
+    const colors = ['#FFB84D', '#7FB2E8', '#9A7FE0', '#F2A65A', '#FFD27A'];
+    const spots = [[560, 150], [1240, 84], [1920, 170], [900, 250], [1600, 240], [330, 300]];
+    state.bursts = spots.map(([bx, by], i) => ({
+      x: bx, y: by, born: state.t - (0.5 + (i % 3) * 0.22),
       seed: i * 1.7, color: colors[i % colors.length],
     }));
-    state.villagers.forEach((v, i) => {
+    state.villagers.forEach((villager, i) => {
       const a = (i / state.villagers.length) * 6.283;
-      v.x = PLAZA.x + Math.cos(a) * 112;
-      v.y = PLAZA.y + Math.sin(a) * 66;
-      v.homeX = v.x; v.homeY = v.y; v.tx = v.x; v.ty = v.y;
+      villager.x = PLAZA.x + Math.cos(a) * 118;
+      villager.y = PLAZA.y + Math.sin(a) * 68;
+      villager.homeX = villager.x; villager.homeY = villager.y;
+      villager.tx = villager.x; villager.ty = villager.y;
     });
   }
-  refreshRoute();
-  if (name === 'lighting') { // route onward to the dock, past the bridge
-    state.target = LANDMARKS.find(l => l.id === 'dock');
-    state.route = roadRoute(state.player.x, state.player.y, 'dock');
-  }
-  if (name === 'drive') {
-    state.target = LANDMARKS.find(l => l.id === 'dock');
-    state.route = roadRoute(state.player.x, state.player.y, 'dock');
-  }
+  state.route = state.finished ? null : roadRoute(state.player.x, state.player.y, state.target.id);
 }
 
 refreshRoute();
 if (SHOT) stageShot(SHOT);
+// Playtest hook: lets automated smoke tests drive a full game headlessly.
+window.__lanternVale = { get state() { return state; }, lightLandmark };
 
 let last = performance.now();
 function frame(now) {
